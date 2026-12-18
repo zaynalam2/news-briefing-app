@@ -11,5 +11,12 @@ services:
         value: 0.0.0.0
       - key: NEWS_AI
         value: "0"
+      - key: NEWS_TZ
+        value: Europe/Madrid
+      - key: SITE_URL
+        value: https://the-briefing-aull.onrender.com
+      # Secret ntfy topic name - set it in the Render dashboard, not here.
+      - key: NTFY_TOPIC
+        sync: false
       - key: PYTHON_VERSION
         value: "3.12.8"

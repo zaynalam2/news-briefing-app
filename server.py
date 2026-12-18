@@ -354,24 +354,113 @@ def refresh():
           f"{len(errors)} feed errors")
 
 
+# --------------------------------------------------------- notifications ---
+# Push a morning and evening digest to your phone via ntfy (https://ntfy.sh).
+# Install the ntfy Android app and subscribe to the same secret topic name.
+# The topic is set as an environment variable only - never commit it.
+
+NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
+NTFY_SERVER = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
+SITE_URL = os.environ.get("SITE_URL", f"http://localhost:{PORT}")
+TZ_NAME = os.environ.get("NEWS_TZ", "Europe/Madrid")
+DIGEST_SLOTS = [("Morning briefing", 7), ("Evening briefing", 18)]  # (title, hour)
+DIGEST_WINDOW_MIN = 90  # still send if the server wakes up late, within this window
+
+
+def _tz():
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(TZ_NAME)
+    except Exception:
+        return timezone.utc
+
+
+def ntfy_already_sent(title, since_ts):
+    """Ask ntfy whether this digest already went out (survives server restarts)."""
+    url = f"{NTFY_SERVER}/{NTFY_TOPIC}/json?poll=1&since={int(since_ts)}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=15) as r:
+        for line in r.read().decode().splitlines():
+            if line.strip() and json.loads(line).get("title", "").startswith(title):
+                return True
+    return False
+
+
+def digest_text(categories):
+    lines = []
+    for cat, data in categories.items():
+        if data["items"]:
+            t = data["items"][0]["title"]
+            lines.append(f"• {cat}: {t if len(t) <= 110 else t[:107] + '...'}")
+    return "\n".join(lines)
+
+
+def ntfy_send(title, body, tags="newspaper"):
+    req = urllib.request.Request(
+        f"{NTFY_SERVER}/{NTFY_TOPIC}", data=body.encode("utf-8"), method="POST",
+        headers={**HEADERS, "Title": title, "Click": SITE_URL, "Tags": tags},
+    )
+    urllib.request.urlopen(req, timeout=15).close()
+
+
+_sent_slots = set()  # in-memory guard; ntfy history covers restarts
+
+
+def maybe_send_digest():
+    if not NTFY_TOPIC:
+        return
+    now = datetime.now(_tz())
+    for name, hour in DIGEST_SLOTS:
+        slot = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if not (slot <= now < slot + timedelta(minutes=DIGEST_WINDOW_MIN)):
+            continue
+        key = f"{name}:{slot:%Y-%m-%d}"
+        if key in _sent_slots or ntfy_already_sent(name, slot.timestamp()):
+            _sent_slots.add(key)
+            return
+        with state_lock:
+            body = digest_text(state["categories"])
+        if body:
+            ntfy_send(f"{name} - {now:%a %d %b}", body)
+            _sent_slots.add(key)
+            print(f"[{time.strftime('%H:%M:%S')}] sent {name}")
+        return
+
+
 def loop():
     while True:
         try:
             refresh()
         except Exception as e:
             print("refresh failed:", e)
+        try:
+            maybe_send_digest()
+        except Exception as e:
+            print("digest notification failed:", e)
         time.sleep(REFRESH_SECONDS)
+
+
+STATIC = {  # url path -> (file, content type)
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/sw.js": ("sw.js", "text/javascript"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+}
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.startswith("/api/news"):
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/api/news"):
             with state_lock:
                 body = json.dumps(state).encode()
             ctype = "application/json"
-        elif self.path in ("/", "/index.html"):
-            body = (HERE / "index.html").read_bytes()
-            ctype = "text/html; charset=utf-8"
+        elif path == "/ping":  # for the keep-awake pinger
+            body, ctype = b"ok", "text/plain"
+        elif path in STATIC:
+            name, ctype = STATIC[path]
+            body = (HERE / name).read_bytes()
         else:
             self.send_error(404)
             return

@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Briefing</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#a4161a">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <style>
   :root {
     --bg: #f6f3ee; --paper: #fffdf9; --ink: #1c1b19; --muted: #6b665e;
@@ -139,6 +143,7 @@ setInterval(() => {
   if (s === 0) { nextAt = Date.now() + REFRESH_MS; load(); }
 }, 1000);
 load();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 </script>
 </body>
 </html>
