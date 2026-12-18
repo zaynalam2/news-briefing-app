@@ -1,0 +1,2 @@
+# No dependencies - the server uses only the Python standard library.
+# Add "anthropic" here (and set ANTHROPIC_API_KEY) to enable AI summaries.

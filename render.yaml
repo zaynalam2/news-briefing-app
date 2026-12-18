@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: the-briefing
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -u server.py
+    healthCheckPath: /
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: NEWS_AI
+        value: "0"
+      - key: PYTHON_VERSION
+        value: "3.12.8"
